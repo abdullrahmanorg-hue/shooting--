@@ -167,7 +167,7 @@ export default function ContactPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-gray-500 text-white font-semibold py-2 rounded hover:bg-black transition disabled:opacity-50 disabled:cursor-not-allowed dark:bg-[#fff2e1] dark:text-[#102c26] dark:hover:bg-gray-50"
+              className="w-full bg-gray-500 text-white font-semibold py-2 rounded hover:bg-black transition disabled:opacity-50 disabled:cursor-not-allowed dark:bg-[#fff2e1] dark:text-[#102c26] dark:hover:bg-gray-50 cursor-pointer"
             >
               {loading
                 ? t("contactSubmitting") || "Submitting..."
@@ -179,3 +179,46 @@ export default function ContactPage() {
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

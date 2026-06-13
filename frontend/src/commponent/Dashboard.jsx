@@ -1,9 +1,9 @@
+// ─── Dashboard.jsx ────────────────────────────────────────────────────────────
 import { useEffect, useState } from "react";
 import axios from "axios";
 import { useTranslation } from "react-i18next";
 import { FiUsers, FiBox, FiLayers, FiRefreshCw } from "react-icons/fi";
-
-const API_BASE = import.meta.env.VITE_API_URL || "https://shootingstar-two.vercel.app";
+import { ENDPOINTS } from "./api";
 
 export default function Dashboard() {
   const { t } = useTranslation();
@@ -15,9 +15,7 @@ export default function Dashboard() {
     setLoading(true);
     setError("");
     try {
-      const { data } = await axios.get(`${API_BASE}/api/admin/stats`, {
-        withCredentials: true, // حرج جداً لأن الـ API محمي بـ requireAdmin
-      });
+      const { data } = await axios.get(ENDPOINTS.adminStats, { withCredentials: true });
       setStats(data);
     } catch (err) {
       setError(err.response?.data?.message || "Failed to load real-time stats");
@@ -28,13 +26,11 @@ export default function Dashboard() {
 
   useEffect(() => { fetchStats(); }, []);
 
-  if (loading) {
-    return <div className="p-6 text-gray-500 animate-pulse">Loading real-time data...</div>;
-  }
+  if (loading) return <div className="p-6 text-gray-500 animate-pulse">Loading real-time data...</div>;
 
   const cards = [
-    { title: t("products"), value: stats.products, icon: <FiBox className="text-blue-500 text-3xl" /> },
-    { title: t("customers"), value: stats.customers, icon: <FiUsers className="text-green-500 text-3xl" /> },
+    { title: t("products"),   value: stats.products,   icon: <FiBox   className="text-blue-500 text-3xl" /> },
+    { title: t("customers"),  value: stats.customers,  icon: <FiUsers className="text-green-500 text-3xl" /> },
     { title: t("categories"), value: stats.categories, icon: <FiLayers className="text-purple-500 text-3xl" /> },
   ];
 
@@ -46,9 +42,7 @@ export default function Dashboard() {
           <FiRefreshCw /> Refresh
         </button>
       </div>
-
       {error && <div className="p-3 bg-red-100 text-red-700 rounded-lg">{error}</div>}
-
       <div className="grid md:grid-cols-3 gap-6">
         {cards.map((card, i) => (
           <div key={i} className="bg-white dark:bg-gray-800 p-6 rounded-xl shadow-sm flex items-center justify-between border dark:border-gray-700">

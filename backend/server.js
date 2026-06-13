@@ -12,279 +12,345 @@ const multer = require("multer");
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// ── إعدادات المجلدات للملفات المرفوعة ──
+// ── 1. إعداد المجلدات ──────────────────────────────────────────────────────
 const uploadsDir = path.join(__dirname, "uploads");
 const heroUploadsDir = path.join(__dirname, "uploads", "hero");
 
-if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
-if (!fs.existsSync(heroUploadsDir))
-  fs.mkdirSync(heroUploadsDir, { recursive: true });
+[uploadsDir, heroUploadsDir].forEach((dir) => {
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+});
 
-// ── الإعدادات العامة (Middleware) ──
+// ── 2. Middleware ───────────────────────────────────────────────────────────
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 app.use(express.json());
 app.use(cookieParser());
 
-// ── إعدادات CORS المتقدمة للربط أونلاين ──
 const allowedOrigins = [
-  process.env.FRONTEND_URL, // الرابط الذي وضعته في Vercel
-  "http://localhost:5173", // للتطوير المحلي
-  "https://shooting-aapa.vercel.app", // رابط الفرونت إند الخاص بك
+  process.env.FRONTEND_URL,
+  "http://localhost:5000",
+  "http://localhost:5173",
 ].filter(Boolean);
 
 app.use(
   cors({
-    origin: function (origin, callback) {
-      if (!origin) return callback(null, true);
-      // يسمح بالدومينات المحددة أو أي رابط فرعي من Vercel
-      if (allowedOrigins.includes(origin) || origin.endsWith(".vercel.app")) {
+    origin: (origin, callback) => {
+      if (
+        !origin ||
+        allowedOrigins.includes(origin) ||
+        origin.endsWith(".vercel.app")
+      ) {
         callback(null, true);
       } else {
         callback(new Error("Not allowed by CORS"));
       }
     },
-    credentials: true, // ضروري جداً لإرسال الـ Token عبر الكوكيز
+    credentials: true,
   }),
 );
 
-// ── خيارات الكوكيز (لضمان عمل Login أونلاين) ──
 const cookieOptions = {
   httpOnly: true,
-  secure: true, // يجب أن يكون True في Vercel لأن الموقع يعمل بـ HTTPS
-  sameSite: "none", // ضروري جداً لأن الـ Frontend والـ Backend على دومينات مختلفة
-  maxAge: 24 * 60 * 60 * 1000, // يوم واحد
+  secure: process.env.NODE_ENV === "production",
+  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+  maxAge: 24 * 60 * 60 * 1000,
 };
 
-// ── الاتصال بـ MongoDB Atlas ──
+// ── 3. MongoDB ──────────────────────────────────────────────────────────────
 mongoose
   .connect(process.env.MONGO_URI)
   .then(() => {
     console.log("Connected to MongoDB Atlas");
-    return ensureAdminUser();
+    ensureAdminUser();
   })
-  .then(() => console.log("Admin seed ready"))
   .catch((err) => console.error("MongoDB Connection Error:", err));
 
-// ── الـ Schemas والموديلات ──
-const userSchema = new mongoose.Schema(
-  {
-    name: { type: String, required: true, trim: true },
-    email: {
-      type: String,
-      required: true,
-      unique: true,
-      trim: true,
-      lowercase: true,
+// ── 4. Models ───────────────────────────────────────────────────────────────
+const User = mongoose.model(
+  "User",
+  new mongoose.Schema(
+    {
+      name: { type: String, required: true },
+      email: { type: String, required: true, unique: true, lowercase: true },
+      password: { type: String, required: true, select: false },
+      role: { type: String, enum: ["admin", "user"], default: "user" },
     },
-    password: { type: String, required: true, select: false },
-    role: {
-      type: String,
-      required: true,
-      enum: ["admin", "user"],
-      default: "user",
+    { timestamps: true },
+  ),
+);
+
+const Product = mongoose.model(
+  "Product",
+  new mongoose.Schema(
+    {
+      id: String,
+      category: String,
+      img: String,
+      title: String,
+      availability: { type: Boolean, default: true },
     },
-  },
-  { timestamps: true },
+    { timestamps: true },
+  ),
 );
-const User = mongoose.model("User", userSchema);
 
-const productSchema = new mongoose.Schema(
-  {
-    id: { type: String, required: true, trim: true },
-    category: { type: String, required: true, trim: true },
-    img: { type: String, required: true, trim: true },
-    title: { type: String, required: true, trim: true },
-    availability: { type: Boolean, default: true },
-  },
-  { timestamps: true },
+const Customer = mongoose.model(
+  "Customer",
+  new mongoose.Schema(
+    {
+      name: String,
+      shopName: String,
+      address: String,
+      phone: String,
+      email: String,
+    },
+    { timestamps: true },
+  ),
 );
-const Product = mongoose.model("Product", productSchema);
 
-const customerSchema = new mongoose.Schema(
-  {
-    name: { type: String, required: true, trim: true },
-    shopName: { type: String, required: true, trim: true },
-    address: { type: String, required: true, trim: true },
-    phone: { type: String, required: true, trim: true },
-    email: { type: String, required: true, trim: true, lowercase: true },
-  },
-  { timestamps: true },
+const Notification = mongoose.model(
+  "Notification",
+  new mongoose.Schema(
+    {
+      type: String,
+      title: String,
+      message: String,
+      read: { type: Boolean, default: false },
+      customerId: { type: mongoose.Schema.Types.ObjectId, ref: "Customer" },
+    },
+    { timestamps: true },
+  ),
 );
-const Customer = mongoose.model("Customer", customerSchema);
 
-const notificationSchema = new mongoose.Schema(
-  {
-    type: { type: String, required: true, trim: true },
-    title: { type: String, required: true, trim: true },
-    message: { type: String, required: true, trim: true },
-    read: { type: Boolean, default: false },
-    customerId: { type: mongoose.Schema.Types.ObjectId, ref: "Customer" },
-  },
-  { timestamps: true },
-);
-const Notification = mongoose.model("Notification", notificationSchema);
-
-const heroConfigSchema = new mongoose.Schema(
-  {
-    title: { type: String, default: "" },
-    slides: [
-      {
-        image: { type: String, default: "" },
-        alt: { type: String, default: "" },
+const HeroConfig = mongoose.model(
+  "HeroConfig",
+  new mongoose.Schema(
+    {
+      marquee: {
+        type: String,
+        default: "✨ Discover Your Style — Shine Like a Shooting Star",
       },
-    ],
-  },
-  { timestamps: true },
+      title: String,
+      slides: [{ image: String, alt: String }],
+    },
+    { timestamps: true },
+  ),
 );
-const HeroConfig = mongoose.model("HeroConfig", heroConfigSchema);
 
-// ── وظائف مساعدة ──
+// ── 5. Auth Helpers ─────────────────────────────────────────────────────────
 async function ensureAdminUser() {
-  const email = (process.env.ADMIN_EMAIL || "shehap@gmail.com")
-    .toLowerCase()
-    .trim();
+  const email = (process.env.ADMIN_EMAIL || "shehap@gmail.com").toLowerCase();
   const password = process.env.ADMIN_PASSWORD || "shehap011*123";
-  const hashedPassword = await bcrypt.hash(password, 10);
-  const existing = await User.findOne({ email }).select("+password");
-  if (existing) {
-    existing.role = "admin";
-    existing.password = hashedPassword;
-    await existing.save();
-    return;
+  const existing = await User.findOne({ email });
+  if (!existing) {
+    const hashed = await bcrypt.hash(password, 10);
+    await User.create({
+      name: "Admin",
+      email,
+      password: hashed,
+      role: "admin",
+    });
+    console.log("Admin account ensured.");
   }
-  await User.create({
-    name: "Admin",
-    email,
-    password: hashedPassword,
-    role: "admin",
-  });
 }
 
-function signToken(user) {
-  return jwt.sign(
-    { userId: user._id.toString(), email: user.email, role: user.role },
-    process.env.JWT_SECRET,
-    { expiresIn: "1d" },
-  );
-}
-
-function requireAuth(req, res, next) {
-  const token = req.cookies.token;
+const requireAuth = (req, res, next) => {
+  const token = req.cookies.token || req.headers.authorization?.split(" ")[1];
   if (!token) return res.status(401).json({ message: "Not authenticated" });
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = decoded;
+    req.user = jwt.verify(token, process.env.JWT_SECRET);
     next();
-  } catch (err) {
-    return res.status(401).json({ message: "Invalid or expired token" });
+  } catch {
+    res.status(401).json({ message: "Invalid or expired token" });
   }
-}
+};
 
-function requireAdmin(req, res, next) {
-  if (!req.user || req.user.role !== "admin")
-    return res.status(403).json({ message: "Forbidden" });
+const requireAdmin = (req, res, next) => {
+  if (req.user?.role !== "admin")
+    return res.status(403).json({ message: "Access denied: Admins only" });
   next();
-}
+};
 
-// ── Multer لإدارة الملفات ──
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, uploadsDir),
-  filename: (req, file, cb) =>
-    cb(null, Date.now() + path.extname(file.originalname)),
+// ── 6. Multer ────────────────────────────────────────────────────────────────
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, uploadsDir),
+    filename: (req, file, cb) =>
+      cb(null, Date.now() + path.extname(file.originalname)),
+  }),
 });
-const upload = multer({ storage });
 
-const heroStorage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, heroUploadsDir),
-  filename: (req, file, cb) =>
-    cb(null, Date.now() + path.extname(file.originalname)),
+const heroUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, heroUploadsDir),
+    filename: (req, file, cb) =>
+      cb(
+        null,
+        "hero-" +
+          Date.now() +
+          "-" +
+          Math.random().toString(36).slice(2) +
+          path.extname(file.originalname),
+      ),
+  }),
 });
-const heroUpload = multer({ storage: heroStorage });
 
-// ── Auth Routes ──
+// ── 7. Auth Routes ──────────────────────────────────────────────────────────
 app.post("/api/register", async (req, res) => {
   try {
     const { name, email, password } = req.body;
     const normalizedEmail = email.toLowerCase().trim();
-    const existing = await User.findOne({ email: normalizedEmail });
-    if (existing)
+    if (await User.findOne({ email: normalizedEmail }))
       return res.status(409).json({ message: "Email already registered" });
-    const hashedPassword = await bcrypt.hash(password, 10);
+
+    const hashed = await bcrypt.hash(password, 10);
     const user = await User.create({
       name,
       email: normalizedEmail,
-      password: hashedPassword,
+      password: hashed,
     });
-    const token = signToken(user);
+    const token = jwt.sign(
+      { userId: user._id, role: user.role },
+      process.env.JWT_SECRET,
+      { expiresIn: "1d" },
+    );
+
     res.cookie("token", token, cookieOptions);
-    return res.status(201).json({ message: "Registration successful" });
-  } catch (err) {
-    return res.status(500).json({ message: "Server error" });
+    res.status(201).json({ message: "Registered successfully" });
+  } catch {
+    res.status(500).json({ message: "Server error" });
   }
 });
 
 app.post("/api/login", async (req, res) => {
-  const { email, password } = req.body;
   try {
+    const { email, password } = req.body;
     const user = await User.findOne({
       email: email.toLowerCase().trim(),
     }).select("+password");
-    if (!user || !(await bcrypt.compare(password, user.password))) {
+    if (!user || !(await bcrypt.compare(password, user.password)))
       return res.status(401).json({ message: "Invalid email or password" });
-    }
-    const token = signToken(user);
+
+    const token = jwt.sign(
+      { userId: user._id, role: user.role },
+      process.env.JWT_SECRET,
+      { expiresIn: "1d" },
+    );
     res.cookie("token", token, cookieOptions);
-    return res.json({
+    res.json({
       message: "Login successful",
       role: user.role,
       name: user.name,
+      token,
     });
-  } catch (err) {
-    return res.status(500).json({ message: "Server error" });
+  } catch {
+    res.status(500).json({ message: "Server error" });
   }
 });
 
 app.post("/api/logout", (req, res) => {
   res.clearCookie("token", { ...cookieOptions, maxAge: 0 });
-  return res.json({ message: "Logged out" });
+  res.json({ message: "Logged out" });
 });
 
+// ✅ FIX: كان بيرجع id بدون user wrapper — اتصلح
 app.get("/api/me", requireAuth, async (req, res) => {
-  const user = await User.findById(req.user.userId);
-  if (!user) return res.status(404).json({ message: "User not found" });
-  return res.json({
-    id: user._id,
-    name: user.name,
-    email: user.email,
-    role: user.role,
-  });
-});
-
-// ── Hero Routes ──
-app.get("/api/hero", async (req, res) => {
   try {
-    let doc =
-      (await HeroConfig.findOne()) ||
-      (await HeroConfig.create({ title: "", slides: [] }));
-    const baseUrl = `${req.protocol}://${req.get("host")}`;
-    const slides = doc.slides.map((s) => ({
-      image: s.image
-        ? s.image.startsWith("http")
-          ? s.image
-          : `${baseUrl}${s.image}`
-        : "",
-      alt: s.alt || "",
-    }));
-    return res.json({ title: doc.title || "", slides });
-  } catch (err) {
-    return res.status(500).json({ message: "Server error" });
+    const user = await User.findById(req.user.userId);
+    if (!user) return res.status(404).json({ message: "User not found" });
+    res.json({
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+      },
+    });
+  } catch {
+    res.status(500).json({ message: "Server error" });
   }
 });
 
-// ── Products Routes ──
+// ── 8. Hero Routes ───────────────────────────────────────────────────────────
+app.get("/api/hero", async (req, res) => {
+  try {
+    const config = (await HeroConfig.findOne()) || {
+      title: "",
+      marquee: "",
+      slides: [],
+    };
+    res.json(config);
+  } catch {
+    res.status(500).json({ message: "Error fetching hero config" });
+  }
+});
+
+// ✅ FIX: الـ loop كان بيفشل لو في slide جديدة — اتصلح بـ slideCount صريح
+app.put(
+  "/api/hero",
+  requireAuth,
+  requireAdmin,
+  heroUpload.any(),
+  async (req, res) => {
+    try {
+      let config = (await HeroConfig.findOne()) || new HeroConfig();
+
+      if (req.body.title !== undefined) config.title = req.body.title;
+      if (req.body.marquee !== undefined) config.marquee = req.body.marquee;
+
+      // ✅ استخدام slideCount بدل while loop — أضمن وأوضح
+      const slideCount = parseInt(req.body.slideCount, 10);
+
+      if (!isNaN(slideCount)) {
+        const updatedSlides = [];
+
+        for (let i = 0; i < slideCount; i++) {
+          const file = (req.files || []).find(
+            (f) => f.fieldname === `image${i}`,
+          );
+          const existingImage = config.slides?.[i]?.image || "";
+
+          let imagePath = existingImage;
+
+          if (req.body[`clearImage${i}`] === "1") {
+            // حذف الصورة القديمة من الديسك لو موجودة
+            if (existingImage && existingImage.startsWith("/uploads/")) {
+              const oldPath = path.join(__dirname, existingImage);
+              if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+            }
+            imagePath = "";
+          } else if (file) {
+            // حذف الصورة القديمة وحط الجديدة
+            if (existingImage && existingImage.startsWith("/uploads/")) {
+              const oldPath = path.join(__dirname, existingImage);
+              if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+            }
+            imagePath = `/uploads/hero/${file.filename}`;
+          }
+
+          updatedSlides.push({
+            image: imagePath,
+            alt: req.body[`alt${i}`] ?? "",
+          });
+        }
+
+        config.slides = updatedSlides;
+      }
+
+      await config.save();
+      res.json({ message: "Hero section updated successfully", config });
+    } catch (err) {
+      console.error("Hero update error:", err);
+      res.status(500).json({ message: "Failed to save hero changes" });
+    }
+  },
+);
+
+// ── 9. Product Routes ────────────────────────────────────────────────────────
 app.get("/api/products", async (req, res) => {
-  const products = await Product.find().sort({ createdAt: -1 });
-  res.json(products);
+  try {
+    res.json(await Product.find().sort({ createdAt: -1 }));
+  } catch {
+    res.status(500).json({ message: "Error fetching products" });
+  }
 });
 
 app.post(
@@ -293,37 +359,140 @@ app.post(
   requireAdmin,
   upload.single("image"),
   async (req, res) => {
-    const { id, category, title, availability } = req.body;
-    const product = await Product.create({
-      id,
-      category,
-      title,
-      img: `/uploads/${req.file.filename}`,
-      availability: availability !== "false",
-    });
-    res.status(201).json(product);
+    try {
+      const product = await Product.create({
+        ...req.body,
+        availability: req.body.availability !== "false",
+        img: req.file ? `/uploads/${req.file.filename}` : "",
+      });
+      res.status(201).json(product);
+    } catch {
+      res.status(500).json({ message: "Error creating product" });
+    }
   },
 );
 
-// ── Customers & Stats ──
+app.put(
+  "/api/products/:id",
+  requireAuth,
+  requireAdmin,
+  upload.single("image"),
+  async (req, res) => {
+    try {
+      const updateData = {
+        ...req.body,
+        availability: req.body.availability !== "false",
+      };
+      if (req.file) updateData.img = `/uploads/${req.file.filename}`;
+      await Product.findByIdAndUpdate(req.params.id, updateData);
+      res.json({ message: "Product updated successfully" });
+    } catch {
+      res.status(500).json({ message: "Error updating product" });
+    }
+  },
+);
+
+app.delete("/api/products/:id", requireAuth, requireAdmin, async (req, res) => {
+  try {
+    await Product.findByIdAndDelete(req.params.id);
+    res.json({ message: "Product deleted successfully" });
+  } catch {
+    res.status(500).json({ message: "Error deleting product" });
+  }
+});
+
+// ── 10. Customer & Notification Routes ───────────────────────────────────────
+app.get("/api/customers", requireAuth, requireAdmin, async (req, res) => {
+  try {
+    res.json(await Customer.find().sort({ createdAt: -1 }));
+  } catch {
+    res.status(500).json({ message: "Error fetching customers" });
+  }
+});
+
 app.post("/api/customers", async (req, res) => {
-  const customer = await Customer.create(req.body);
-  await Notification.create({
-    type: "customer_created",
-    title: "New contact",
-    message: `${customer.name} sent a request.`,
-    customerId: customer._id,
-  });
-  res.status(201).json(customer);
+  try {
+    const customer = await Customer.create(req.body);
+    await Notification.create({
+      type: "customer_created",
+      title: "New Contact Request",
+      message: `${customer.name} from ${customer.shopName} sent a request.`,
+      customerId: customer._id,
+    });
+    res.status(201).json(customer);
+  } catch {
+    res.status(500).json({ message: "Error saving customer request" });
+  }
 });
 
+app.get("/api/notifications", requireAuth, requireAdmin, async (req, res) => {
+  try {
+    res.json(await Notification.find().sort({ createdAt: -1 }));
+  } catch {
+    res.status(500).json({ message: "Error fetching notifications" });
+  }
+});
+
+// ✅ FIX: كان /api/notifications/:id بدون /read — اتصلح بإن الاتنين يشتغلوا
+app.put(
+  "/api/notifications/:id",
+  requireAuth,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      await Notification.findByIdAndUpdate(req.params.id, { read: true });
+      res.json({ message: "Notification marked as read" });
+    } catch {
+      res.status(500).json({ message: "Error updating notification" });
+    }
+  },
+);
+
+app.put(
+  "/api/notifications/:id/read",
+  requireAuth,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      await Notification.findByIdAndUpdate(req.params.id, { read: true });
+      res.json({ message: "Notification marked as read" });
+    } catch {
+      res.status(500).json({ message: "Error updating notification" });
+    }
+  },
+);
+
+app.delete(
+  "/api/notifications/:id",
+  requireAuth,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      await Notification.findByIdAndDelete(req.params.id);
+      res.json({ message: "Notification deleted" });
+    } catch {
+      res.status(500).json({ message: "Error deleting notification" });
+    }
+  },
+);
+
+// ── 11. Admin Stats ───────────────────────────────────────────────────────────
 app.get("/api/admin/stats", requireAuth, requireAdmin, async (req, res) => {
-  const [products, customers, categories] = await Promise.all([
-    Product.countDocuments(),
-    Customer.countDocuments(),
-    Product.distinct("category"),
-  ]);
-  res.json({ products, customers, categories: categories.length });
+  try {
+    const [pCount, cCount, categories] = await Promise.all([
+      Product.countDocuments(),
+      Customer.countDocuments(),
+      Product.distinct("category"),
+    ]);
+    res.json({
+      products: pCount,
+      customers: cCount,
+      categories: categories.length,
+    });
+  } catch {
+    res.status(500).json({ message: "Error fetching stats" });
+  }
 });
 
+// ── Start ─────────────────────────────────────────────────────────────────────
 app.listen(PORT, () => console.log(`Server running on port ${PORT}`));

@@ -7,64 +7,64 @@ import "swiper/css";
 import "swiper/css/pagination";
 import { Autoplay, Pagination } from "swiper/modules";
 import { useTranslation } from "react-i18next";
+import { API_BASE, apiUrl } from "./api";
 
 const HERO_CONFIG_UPDATED_EVENT = "heroConfigUpdated";
-const API_BASE = import.meta.env.VITE_API_URL || "https://shootingstar-two.vercel.app";
 
 const getDefaultConfig = (t) => ({
-  marquee:
-    t("heroMarquee") || "✨ Discover Your Style — Shine Like a Shooting Star",
+  marquee: t("heroMarquee") || "✨ Discover Your Style — Shine Like a Shooting Star",
   slides: [
-    { image: hero2, alt: t("hero2Alt") || "Hero 1" },
+    { image: hero2,  alt: t("hero2Alt")  || "Hero 1" },
     { image: hero22, alt: t("hero22Alt") || "Hero 2" },
-    { image: hero4, alt: t("hero4Alt") || "Hero 3" },
+    { image: hero4,  alt: t("hero4Alt")  || "Hero 3" },
   ],
 });
+
+// ✅ بتحول /uploads/hero/x.jpg  →  https://domain.com/uploads/hero/x.jpg
+const resolveImage = (img) => {
+  if (!img) return "";
+  if (img.startsWith("http") || img.startsWith("blob")) return img;
+  return `${API_BASE}${img}`;
+};
 
 export default function HeroSection() {
   const { t } = useTranslation();
   const [config, setConfig] = useState(() => getDefaultConfig(t));
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
 
   const fetchConfig = useCallback(async () => {
     try {
-      setError(null);
-      const res = await fetch(`${API_BASE}/api/hero`);
+      const res = await fetch(apiUrl("/api/hero"));
       if (!res.ok) throw new Error("Failed to load hero");
       const data = await res.json();
+
+      const serverSlides = (data.slides || []).filter((s) => s.image);
+
       setConfig({
         marquee: data.marquee || getDefaultConfig(t).marquee,
-        slides: (data.slides || []).length
-          ? data.slides.map((s) => ({
-              image: s.image || "",
-              alt: s.alt || "",
+        slides: serverSlides.length
+          ? serverSlides.map((s) => ({
+              image: resolveImage(s.image), // ✅ الإصلاح هنا
+              alt:   s.alt || "",
             }))
           : getDefaultConfig(t).slides,
       });
-    } catch (err) {
-      console.warn("Hero config fetch failed, using defaults", err);
-      setError(err.message);
+    } catch {
       setConfig(getDefaultConfig(t));
     } finally {
       setLoading(false);
     }
   }, [t]);
 
-  useEffect(() => {
-    fetchConfig();
-  }, [fetchConfig]);
+  useEffect(() => { fetchConfig(); }, [fetchConfig]);
 
   useEffect(() => {
-    const onHeroUpdated = () => fetchConfig();
-    window.addEventListener(HERO_CONFIG_UPDATED_EVENT, onHeroUpdated);
-    return () =>
-      window.removeEventListener(HERO_CONFIG_UPDATED_EVENT, onHeroUpdated);
+    window.addEventListener(HERO_CONFIG_UPDATED_EVENT, fetchConfig);
+    return () => window.removeEventListener(HERO_CONFIG_UPDATED_EVENT, fetchConfig);
   }, [fetchConfig]);
 
   const slides = useMemo(() => {
-    const list = config.slides || [];
-    const withImages = list.filter((s) => s && s.image);
+    const withImages = (config.slides || []).filter((s) => s?.image);
     return withImages.length > 0 ? withImages : getDefaultConfig(t).slides;
   }, [config.slides, t]);
 
@@ -77,46 +77,36 @@ export default function HeroSection() {
   }
 
   return (
-<div className="">
-  <div className="h-dvh bg-gray-300 dark:bg-black">
-    <Swiper
-      modules={[Autoplay, Pagination]}
-      autoplay={{ delay: 5000 }}
-      pagination={{ clickable: true }}
-      loop={true}
-      className="w-full h-full"
-    >
-      {slides.map((slide, index) => (
-        <SwiperSlide key={index} className="relative w-full h-full">
-          {/* الصورة */}
-          <img
-            src={slide.image}
-            alt={slide.alt || "Hero slide"}
-            className="w-full h-full object-cover"
-          />
+    <div>
+      <div className="h-dvh bg-gray-300 dark:bg-black">
+        <Swiper
+          modules={[Autoplay, Pagination]}
+          autoplay={{ delay: 5000 }}
+          pagination={{ clickable: true }}
+          loop={true}
+          className="w-full h-full"
+        >
+          {slides.map((slide, index) => (
+            <SwiperSlide key={index} className="relative w-full h-full">
+              <img
+                src={slide.image}
+                alt={slide.alt || "Hero slide"}
+                className="w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 bg-black/20" />
+              {(slide.title || slide.alt) && (
+                <h2 className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-white text-3xl font-bold text-center drop-shadow-lg">
+                  {slide.title || slide.alt}
+                </h2>
+              )}
+            </SwiperSlide>
+          ))}
+        </Swiper>
+      </div>
 
-          {/* Overlay أسود شفاف */}
-          <div className="absolute top-0 left-0 w-full h-full bg-black/20"></div>
-
-          {/* العنوان في المنتصف */}
-          <h2 className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-white text-3xl font-bold text-center">
-            {slide.title || slide.alt}
-          </h2>
-        </SwiperSlide>
-      ))}
-    </Swiper>
-  </div>
-
-  <marquee
-    behavior=""
-    direction=""
-    className="bg-black text-white p-3 font-semibold dark:text-[#fff2e1]"
-  >
-    <span>{config.marquee}</span>
-    <span>{config.marquee}</span>
-    <span>{config.marquee}</span>
-    <span>{config.marquee}</span>
-  </marquee>
-</div>
+      <marquee className="bg-black text-white p-3 font-semibold dark:text-[#fff2e1]">
+        {config.marquee} &nbsp;&nbsp;&nbsp; {config.marquee} &nbsp;&nbsp;&nbsp; {config.marquee}
+      </marquee>
+    </div>
   );
 }
